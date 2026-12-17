@@ -1,0 +1,145 @@
+# TensorForge — 城市道路病害智能巡检高质量数据集构建全局配置
+project:
+  name: "TensorForge-RoadDamage-HQ"
+  version: "v1.0.0"
+  team: "TensorForge"
+  author: "李小星"
+  track: "场景驱动的高质量数据集构建"
+  scenario: "公共服务 — 城市道路基础设施智能巡检（道路病害视觉检测）"
+  seed: 42
+
+network:
+  proxy: "http://10.19.0.203:3128"
+  hf_mirror: "https://hf-mirror.com"
+  hf_repo_id: "ashmeera/rdd2022-yolo"
+  download_workers: 12
+  timeout_sec: 30
+  max_retries: 3
+
+# 统一 4 类道路病害标准词典（对齐 IEEE BigData RDD2022 核心病害规范）
+classes:
+  0:
+    code: "D00"
+    name_en: "longitudinal_crack"
+    name_zh: "纵向裂缝"
+    definition: "沿行车方向或轮迹带延伸的线状路面裂缝"
+  1:
+    code: "D10"
+    name_en: "transverse_crack"
+    name_zh: "横向裂缝"
+    definition: "垂直于行车方向或呈近似等间隔分布的横向路面裂缝"
+  2:
+    code: "D20"
+    name_en: "alligator_crack"
+    name_zh: "网状龟裂"
+    definition: "相互交错形成网状或鳄鱼皮状板块的疲劳开裂区域"
+  3:
+    code: "D40"
+    name_en: "pothole"
+    name_zh: "坑槽"
+    definition: "路面局部塌陷、剥落形成的明显坑洞或严重车辙/剥离"
+
+# 数据源配置（车载/骑行路面实拍，天然包含跨地区/跨设备与非标类差异）
+sources:
+  - name: "China_MotorBike"
+    region: "中国（多城市道路）"
+    device: "摩托车载智能手机前视拍摄"
+    resolution: "512x512"
+    raw_classes: {0: "D00", 1: "D10", 2: "D20", 3: "D40", 4: "Repair"}
+    license: "CC-BY-SA-4.0"
+    doi: "10.6084/m9.figshare.21431547"
+    paper_doi: "10.1002/gdj3.260"
+    max_samples: 900
+  - name: "Czech"
+    region: "捷克（城市及城郊道路）"
+    device: "汽车车载智能手机前视拍摄"
+    resolution: "600x600"
+    raw_classes: {0: "D00", 1: "D10", 2: "D20", 3: "D40"}
+    license: "CC-BY-SA-4.0"
+    doi: "10.6084/m9.figshare.21431547"
+    paper_doi: "10.1002/gdj3.260"
+    max_samples: 900
+
+# 步骤 1：质检、去重、脱敏与防泄露分组切分参数
+cleaning:
+  min_image_side: 256
+  max_aspect_ratio: 3.0
+  min_blur_laplacian: 18.0       # 过低表明极端运动模糊/失焦坏图
+  min_brightness: 20.0
+  max_brightness: 245.0
+  min_box_norm_side: 0.008       # 过滤退化极小噪声框 (<0.8%边长)
+  min_box_norm_area: 0.00015
+  dup_box_iou_thresh: 0.85       # 同图同类高度重叠冗余框去重阈值
+  phash_dedup_hamming: 4         # 严格近重复去重阈值（完全相同或极近连续帧）
+  phash_group_hamming: 10        # 防泄露分组切分聚类阈值（相近路段/连续帧归入同一组）
+  val_ratio: 0.14
+  test_ratio: 0.20
+  # 困难测试子集（Test-Hard）客观划分阈值（满足任一条件即归入困难工况）
+  hard_test_criteria:
+    small_box_area_thresh: 0.015       # 含微细/小尺度病害目标（面积占比 < 1.5%）
+    low_brightness_thresh: 78.0        # 暗光/强阴影低亮度
+    high_brightness_thresh: 185.0      # 强逆光过曝
+    low_contrast_std_thresh: 34.0      # 低对比度/雨雾灰蒙
+    low_sharpness_lap_thresh: 85.0     # 轻微运动模糊
+    dense_boxes_thresh: 4              # 同图多病害密集并发 (>=4个目标)
+
+# 步骤 3：异构双模型交叉检错配置
+audit:
+  folds: 2
+  model_a: "yolov8n.pt"          # 架构 A：CSPDarknet + C2f (YOLOv8n)
+  model_b: "yolo11n.pt"          # 架构 B：C3k2 + C2PSA 注意力增强骨干 (YOLO11n)
+  # 严格双模型共识阈值（高精准自动修正，防止引入假标签）
+  missing_box_conf_thresh: 0.52  # 双模型均高置信检出且原标注缺失
+  missing_box_agree_iou: 0.50
+  missing_box_gt_max_iou: 0.15
+  cls_flip_conf_thresh: 0.58     # 双模型一致认为类别混淆
+  cls_flip_iou_thresh: 0.60
+  spurious_gt_max_conf: 0.15     # 原标注疑似误标（仅标记高风险供复核，不盲删）
+  manual_review_sample_size: 60  # 分层抽样人工复核台账规模
+
+# 步骤 4：误差驱动的可控物理退化与难例补强配置
+augmentation:
+  target_ratio_of_clean_train: 0.35   # 补强样本占比约为清洗训练集的 35%（温和可控，避免过拟合合成分布）
+  batches:
+    - batch_id: "SYN_SHADOW_GLARE_001"
+      type: "shadow_glare"
+      ratio: 0.30
+      description: "强树影/建筑阴影与逆光炫光物理仿真"
+    - batch_id: "SYN_RAIN_FOG_BLUR_002"
+      type: "rain_fog_blur"
+      ratio: 0.25
+      description: "雨雾湿滑低对比度与车载运动轻微模糊仿真"
+    - batch_id: "SYN_HARD_COPYPASTE_003"
+      type: "hard_copypaste"
+      ratio: 0.30
+      description: "面向微细裂缝与稀缺坑槽(D40)的难例羽化 Copy-Paste 补强"
+    - batch_id: "SYN_PARTIAL_OCCL_004"
+      type: "partial_occlusion"
+      ratio: 0.15
+      description: "道路局部边缘遮挡（车辆/标线干扰）鲁棒性补强"
+
+# 步骤 2 & 5：严控变量训练配置（自动按设备选择 cpu_standard 或 gpu_full）
+training:
+  fixed_eval_model: "yolov8n.pt"
+  profiles:
+    smoke_test:
+      imgsz: 256
+      epochs: 3
+      audit_epochs: 2
+      batch: 8
+      workers: 0
+      max_samples_per_source: 60
+    cpu_standard:
+      imgsz: 416
+      epochs: 18
+      audit_epochs: 10
+      batch: 16
+      workers: 0
+      max_samples_per_source: 900
+    gpu_full:
+      imgsz: 512
+      epochs: 40
+      audit_epochs: 20
+      batch: 32
+      workers: 2
+      max_samples_per_source: 1500

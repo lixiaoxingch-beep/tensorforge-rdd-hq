@@ -1,0 +1,11 @@
+# 临时中间工作目录与缓存（不推入最终交付仓库，保持仓库轻量整洁）
+work_raw/
+work_exp/
+__pycache__/
+*.pyc
+.DS_Store
+*.part
+*.pt
+!artifacts/experiments/*/weights/best.pt
+artifacts/experiments/*/weights/last.pt
+artifacts/experiments/*/weights/epoch*.pt
