@@ -92,12 +92,19 @@ def verify_deliverables_presence() -> bool:
     required = [
         "dataset/dataset_manifest.json",
         "dataset/annotations/all_samples.jsonl",
-        "docs/01_Data_Card_数据说明文档.md",
-        "docs/02_Processing_Spec_构建与复核规范.md",
-        "docs/03_Quality_Report_质量检查报告.md",
-        "docs/04_Validation_Report_价值验证报告.md",
-        "docs/05_Contribution_List_数据贡献清单.md",
-        "docs/06_Design_Report_总体设计说明.md",
+        "artifacts/source_registry.json",
+        "artifacts/audit_records/manual_review_sample.csv",
+        "artifacts/synth_batches/batch_registry.jsonl",
+        "artifacts/experiments/ablation_summary.json",
+        "artifacts/figures/fig1_data_pipeline_overview.png",
+        "artifacts/figures/fig2_ablation_metrics.png",
+        "docs/01_Data_Card.md",
+        "docs/02_Processing_Spec.md",
+        "docs/03_Quality_Report.md",
+        "docs/04_Validation_Report.md",
+        "docs/05_Contribution_List.md",
+        "docs/06_Design_Report.md",
+        "docs/06_Design_Report.docx",
         "README.md",
     ]
     all_ok = True
@@ -121,15 +128,18 @@ def main():
 
     if args.run_inference:
         print("\n== [附加] 现场加载 Exp2 权重对 5 张困难测试样本执行推理复核 ==")
+        import torch
         from ultralytics import YOLO
+        dev = "0" if torch.cuda.is_available() else "cpu"
         w_pt = PROJECT_ROOT / "artifacts" / "experiments" / "exp2_cleaned_hardaug" / "weights" / "best.pt"
         hard_dir = PROJECT_ROOT / "dataset" / "images" / "test_hard"
         imgs = sorted(list(hard_dir.glob("*.jpg")))[:5]
-        mdl = YOLO(str(w_pt))
-        res = mdl.predict(source=[str(p) for p in imgs], conf=0.25, verbose=False)
-        for p, r in zip(imgs, res):
-            n = len(r.boxes) if r.boxes is not None else 0
-            print(f"  - {p.name}: 检出 {n} 个道路病害目标")
+        if imgs:
+            mdl = YOLO(str(w_pt))
+            res = mdl.predict(source=[str(p) for p in imgs], conf=0.25, device=dev, verbose=False)
+            for p, r in zip(imgs, res):
+                n = len(r.boxes) if r.boxes is not None else 0
+                print(f"  - {p.name}: 检出 {n} 个道路病害目标")
 
     if ok1 and ok2 and ok3:
         print("\n>>> 全部复核项 PASSED！数据集、逐样本证据链与 8 项交付物完整可复现。")

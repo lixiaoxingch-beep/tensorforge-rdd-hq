@@ -85,15 +85,15 @@ cleaning:
 
 # 步骤 3：异构双模型交叉检错配置
 audit:
-  folds: 2
+  folds: 3
   model_a: "yolov8n.pt"          # 架构 A：CSPDarknet + C2f (YOLOv8n)
   model_b: "yolo11n.pt"          # 架构 B：C3k2 + C2PSA 注意力增强骨干 (YOLO11n)
   # 严格双模型共识阈值（高精准自动修正，防止引入假标签）
-  missing_box_conf_thresh: 0.52  # 双模型均高置信检出且原标注缺失
-  missing_box_agree_iou: 0.50
+  missing_box_conf_thresh: 0.40  # 双模型均高置信检出且原标注缺失
+  missing_box_agree_iou: 0.48
   missing_box_gt_max_iou: 0.15
-  cls_flip_conf_thresh: 0.58     # 双模型一致认为类别混淆
-  cls_flip_iou_thresh: 0.60
+  cls_flip_conf_thresh: 0.48     # 双模型一致认为类别混淆
+  cls_flip_iou_thresh: 0.55
   spurious_gt_max_conf: 0.15     # 原标注疑似误标（仅标记高风险供复核，不盲删）
   manual_review_sample_size: 60  # 分层抽样人工复核台账规模
 
@@ -130,12 +130,12 @@ training:
       workers: 0
       max_samples_per_source: 60
     cpu_standard:
-      imgsz: 416
-      epochs: 18
-      audit_epochs: 10
+      imgsz: 384
+      epochs: 16
+      audit_epochs: 12
       batch: 16
       workers: 0
-      max_samples_per_source: 900
+      max_samples_per_source: 800
     gpu_full:
       imgsz: 512
       epochs: 40

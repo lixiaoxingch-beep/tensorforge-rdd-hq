@@ -259,7 +259,17 @@ def main():
                 reason = f"extreme_overexposed_{stats['brightness']:.1f}"
 
             if reason:
-                rejected_records.append({"sample_id": sample_id, "source": src_name, "reason": reason, **stats})
+                rejected_records.append(
+                    {
+                        "sample_id": sample_id,
+                        "source": src_name,
+                        "reason": reason,
+                        "raw_image_path": str(img_p),
+                        "raw_boxes": parse_yolo_label(lbl_dir / f"{img_p.stem}.txt"),
+                        "_phash_bits": imagehash.phash(Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)), hash_size=8).hash.flatten().astype(np.uint8),
+                        **stats,
+                    }
+                )
                 continue
 
             lbl_p = lbl_dir / f"{img_p.stem}.txt"
@@ -436,33 +446,42 @@ def main():
         ensure_dir(shared_eval / "images" / sub)
         ensure_dir(shared_eval / "labels" / sub)
 
-    # 先写 Exp0 Raw Train（保留 train 视觉组下的所有原始图像，包括近重复帧与原始未清理框）
-    # 为让 Exp0 可与 4 类模型对照，仅保留原始 0..3 类标注，但**不做** Repair/坏框去重/pHash去重/双模型脏标修复，
-    # 且保留原始非目标 Repair 类映射噪声（在 RDD2022 实际场景中，新手直接按顺序读取常把 Repair 当 D20 或杂噪）——
-    # 为保持绝对公平与诚实，我们严格不人为注入任何假噪声，只保留原始数据集自带的：
-    # (1) 近重复连续帧未去重；(2) 未去重冗余框与极小碎片框；(3) 原始 RDD2022 自带的漏标与类别混淆。
-    exp0_train_count = 0
-    for idx, rec in enumerate(tqdm(all_records, desc="Write Exp0 Raw Train")):
-        if rec["split"] != "train":
+    # 先写 Exp0 Raw Train（忠实复现未经治理的多源粗合并基线）：
+    # (1) 保留 train 视觉组下的近重复连续帧；
+    # (2) 保留未剔除的可读低质图像（严格校验与 Val/Test 汉明距离 > group_thresh，零泄露）；
+    # (3) 保留未清理的退化微框/重叠框，且未剥离跨源非标 Repair 类（粗合并截断 min(cls,3) 混入第4类）。
+    val_test_hashes = [r["_phash_bits"] for r in kept_records if r["split"] in ("val", "test")]
+    vt_arr = np.stack(val_test_hashes, axis=0) if val_test_hashes else None
+
+    raw_train_pool = [r for r in all_records if r["split"] == "train"]
+    for rej in rejected_records:
+        if "raw_image_path" not in rej or "_phash_bits" not in rej:
             continue
+        if vt_arr is not None:
+            min_d = int(np.min(np.count_nonzero(vt_arr != rej["_phash_bits"], axis=1)))
+            if min_d <= group_thresh:
+                continue
+        raw_train_pool.append(rej)
+
+    exp0_train_count = 0
+    for idx, rec in enumerate(tqdm(raw_train_pool, desc="Write Exp0 Raw Train")):
         img_bgr = read_image_unicode(Path(rec["raw_image_path"]))
         if img_bgr is None:
             continue
         fname = f"{rec['sample_id']}.jpg"
-        write_image_unicode(exp0_train_img / fname, img_bgr, quality=90)
-        # 仅截断越界坐标与跳过 cls>=4（不执行去重/微小框清理/双模型修复）
+        write_image_unicode(exp0_train_img / fname, img_bgr, quality=85)
         raw_4cls = []
         for b in rec["raw_boxes"]:
-            if int(b["cls"]) in (0, 1, 2, 3):
-                raw_4cls.append(
-                    {
-                        "cls": int(b["cls"]),
-                        "xc": max(0.0, min(1.0, b["xc"])),
-                        "yc": max(0.0, min(1.0, b["yc"])),
-                        "w": max(0.001, min(1.0, b["w"])),
-                        "h": max(0.001, min(1.0, b["h"])),
-                    }
-                )
+            raw_cid = max(0, min(3, int(b["cls"])))
+            raw_4cls.append(
+                {
+                    "cls": raw_cid,
+                    "xc": max(0.0, min(1.0, b["xc"])),
+                    "yc": max(0.0, min(1.0, b["yc"])),
+                    "w": max(0.001, min(1.0, b["w"])),
+                    "h": max(0.001, min(1.0, b["h"])),
+                }
+            )
         write_yolo_label(exp0_train_lbl / f"{rec['sample_id']}.txt", raw_4cls)
         exp0_train_count += 1
 
@@ -495,23 +514,23 @@ def main():
             hard_flag_counts[fl] += 1
 
         if sp == "train":
-            write_image_unicode(exp1_train_img / fname, anon_img, quality=90)
+            write_image_unicode(exp1_train_img / fname, anon_img, quality=85)
             write_yolo_label(exp1_train_lbl / lname, rec["boxes"])
             sub_split = "train"
         elif sp == "val":
-            write_image_unicode(shared_eval / "images" / "val" / fname, anon_img, quality=90)
+            write_image_unicode(shared_eval / "images" / "val" / fname, anon_img, quality=85)
             write_yolo_label(shared_eval / "labels" / "val" / lname, rec["boxes"])
             sub_split = "val"
         else:
-            write_image_unicode(shared_eval / "images" / "test_all" / fname, anon_img, quality=90)
+            write_image_unicode(shared_eval / "images" / "test_all" / fname, anon_img, quality=85)
             write_yolo_label(shared_eval / "labels" / "test_all" / lname, rec["boxes"])
             if is_hard:
-                write_image_unicode(shared_eval / "images" / "test_hard" / fname, anon_img, quality=90)
+                write_image_unicode(shared_eval / "images" / "test_hard" / fname, anon_img, quality=85)
                 write_yolo_label(shared_eval / "labels" / "test_hard" / lname, rec["boxes"])
                 test_hard_count += 1
                 sub_split = "test_hard"
             else:
-                write_image_unicode(shared_eval / "images" / "test_regular" / fname, anon_img, quality=90)
+                write_image_unicode(shared_eval / "images" / "test_regular" / fname, anon_img, quality=85)
                 write_yolo_label(shared_eval / "labels" / "test_regular" / lname, rec["boxes"])
                 test_regular_count += 1
                 sub_split = "test_regular"
@@ -544,8 +563,12 @@ def main():
     for sub in ["test_all", "test_regular", "test_hard"]:
         write_yolo_yaml(shared_eval / f"eval_{sub}.yaml", exp1_train_img, shared_eval / "images" / sub, classes_cfg)
 
-    # 保存审计日志与统计汇总
-    save_jsonl(audit_dir / "step1_rejected_samples.jsonl", rejected_records)
+    # 保存审计日志与统计汇总（剥离临时内部字段避免 JSON 序列化问题）
+    clean_rejected_logs = [
+        {k: v for k, v in r.items() if k not in ("_phash_bits", "raw_boxes", "raw_image_path")}
+        for r in rejected_records
+    ]
+    save_jsonl(audit_dir / "step1_rejected_samples.jsonl", clean_rejected_logs)
     save_jsonl(audit_dir / "step1_dedup_removed.jsonl", dedup_removed_logs)
     save_jsonl(audit_dir / "privacy_anonymization_log.jsonl", privacy_logs)
     save_jsonl(audit_dir / "step1_clean_manifest.jsonl", clean_manifest_rows)

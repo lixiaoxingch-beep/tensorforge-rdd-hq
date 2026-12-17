@@ -32,11 +32,14 @@ from utils import (
 
 
 def load_yolo_model_safe(model_name: str) -> YOLO:
-    """加载预训练权重，若网络受限无法下载 .pt 则自动降级为同结构 .yaml 从头初始化并记录提示。"""
+    """优先加载仓库内置的官方预训练权重 (weights_pretrained/)，消除代理 CDN 重定向 403 风险；若缺失再尝试在线下载或架构初始化。"""
+    bundled = PROJECT_ROOT / "weights_pretrained" / Path(model_name).name
+    if bundled.exists() and bundled.stat().st_size > 1_000_000:
+        return YOLO(str(bundled))
     try:
         return YOLO(model_name)
     except Exception as e:
-        yaml_name = model_name.replace(".pt", ".yaml")
+        yaml_name = Path(model_name).name.replace(".pt", ".yaml")
         print(f"  [Warn] 加载预训练权重 {model_name} 失败 ({e})，自动改用 {yaml_name} 架构初始化。")
         return YOLO(yaml_name)
 

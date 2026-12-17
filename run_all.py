@@ -4,6 +4,7 @@ TensorForge 一键端到端总控脚本 (run_all.py)
 顺序执行 Step 0 ~ Step 6 及 quick_verify.py，自动检测 CPU/GPU 档位、自动配置官方代理并记录各阶段耗时。
 """
 import argparse
+import shutil
 import subprocess
 import sys
 import time
@@ -28,8 +29,14 @@ def main():
     parser.add_argument("--max-per-source", type=int, default=None, help="可选：覆盖每个数据源最大采样图像数")
     parser.add_argument("--local-rdd-dir", type=str, default=None, help="可选：使用本地开源 RDD2022 目录（本地离线自测）")
     parser.add_argument("--skip-download", action="store_true", help="跳过 Step 0 下载（已存在 work_raw 时使用）")
+    parser.add_argument("--clean", action="store_true", help="运行前彻底清理上一次冒烟/旧实验产物，确保全新干净运行")
     parser.add_argument("--no-proxy", action="store_true", help="禁用官方代理（本地环境测试用）")
     args = parser.parse_args()
+
+    if args.clean:
+        print("[Clean] 正在清理旧运行产物 (work_raw, work_exp, artifacts, dataset, docs)...")
+        for dname in ["work_raw", "work_exp", "artifacts", "dataset", "docs"]:
+            shutil.rmtree(ROOT / dname, ignore_errors=True)
 
     py = sys.executable
     common_flags = []
@@ -67,7 +74,7 @@ def main():
     print(f"全部构建、实验与 8 项验收交付物生成完毕！总耗时: {(time.time() - t_all)/60:.1f} 分钟")
     print("核心交付位置:")
     print("  - 数据集本体: dataset/")
-    print("  - 文档报告集: docs/ (含 06_Design_Report_总体设计说明.docx)")
+    print("  - 文档报告集: docs/ (含 06_Design_Report.docx)")
     print("  - 实验与图表: artifacts/experiments/ & artifacts/figures/")
     print(f"{'#' * 72}")
 

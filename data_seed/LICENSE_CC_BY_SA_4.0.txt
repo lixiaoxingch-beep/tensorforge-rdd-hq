@@ -1,0 +1,12 @@
+Dataset: RDD2022 (Road Damage Dataset 2022 - China_MotorBike & Czech Street-Level Subsets)
+Original Release: IEEE BigData 2022 Crowd Sensing-based Road Damage Detection Challenge (CRDDC'2022)
+Authors: Deeksha Arya, Hiroya Maeda, Yoshihide Sekimoto, Hiroshi Omata, Sanjay Kumar Ghosh, Durga Toshniwal, et al.
+Official DOI: https://doi.org/10.6084/m9.figshare.21431547
+Dataset Paper DOI: https://doi.org/10.1002/gdj3.260
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+License URL: https://creativecommons.org/licenses/by-sa/4.0/
+
+Note: These archives contain unmodified original street-level images and original PascalVOC XML annotations
+sampled in contiguous 25-frame blocks (800 China_MotorBike + 800 Czech = 1,600 raw samples) to preserve
+real sequential near-duplicate characteristics and cross-source label schema heterogeneity for reproducible
+Data-Centric AI governance and evaluation.

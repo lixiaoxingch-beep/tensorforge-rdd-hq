@@ -138,7 +138,7 @@ def build_all_docs() -> None:
 2. **物理退化仿真局限**：雨雾、阴影与 Copy-Paste 补强虽通过亮度对齐与羽化融合有效缓解了长尾缺口，但与真实积水镜面反射仍存在一定域差异。
 3. **跨国道路先验差异**：融合中国与捷克两地道路数据提升了泛化能力，但不同地域路面标线与沥青骨料纹理差异仍可能在极少见场景引入轻微误检。
 """
-    (docs_dir / "01_Data_Card_数据说明文档.md").write_text(data_card, encoding="utf-8")
+    (docs_dir / "01_Data_Card.md").write_text(data_card, encoding="utf-8")
 
     # =========================================================================
     # 交付物 3：关键构建代码与处理规范
@@ -189,7 +189,7 @@ def build_all_docs() -> None:
 3. **无法 100% 自动复现环节的透明说明**：
    - 人工目视抽检复核环节依赖标注员领域经验，无法由代码完全替代；本工程通过**固定随机种子（`seed={cfg['project']['seed']}`）**、**确定性规则筛选**及**全量保留中间审计台账（`cross_model_audit_ranked.csv`, `label_fixes_applied.jsonl`, `manual_review_sample.csv`）**保证所有自动化步骤 100% 可复现、人工复核链路完全可审计。
 """
-    (docs_dir / "02_Processing_Spec_构建与复核规范.md").write_text(proc_spec, encoding="utf-8")
+    (docs_dir / "02_Processing_Spec.md").write_text(proc_spec, encoding="utf-8")
 
     # =========================================================================
     # 交付物 4：数据质量检查结果报告
@@ -231,7 +231,7 @@ def build_all_docs() -> None:
 2. **轻量化脱敏检测器的局限**：采用无需外部下载的 OpenCV 级联检测器执行人脸/车牌脱敏，对极端倾斜或远景超小车牌可能存在一定漏检；在生产级部署中可进一步替换为专用车牌检测模型。
 3. **测试集规模受限于单期 3 天与 CPU 算力**：独立测试集包含 {s1['splits']['test_all']} 张真实路面图像，后续若有更大算力可进一步扩展至日本、印度、挪威等多国全量 3 万+ 图像评测。
 """
-    (docs_dir / "03_Quality_Report_质量检查报告.md").write_text(qc_report, encoding="utf-8")
+    (docs_dir / "03_Quality_Report.md").write_text(qc_report, encoding="utf-8")
 
     # =========================================================================
     # 交付物 5：价值验证结果报告
@@ -290,7 +290,7 @@ def build_all_docs() -> None:
 
 | 实验组 | 训练集组成 | Test-All `mAP@0.5` | Test-All `mAP@0.5:0.95` | Test-All `Recall` | Test-Regular `mAP@0.5` | **Test-Hard `mAP@0.5`** | **Test-Hard `Recall`** |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Exp0: 原始基线** | 原始未去重/未检错 ({s1['splits']['exp0_raw_train']} 张) | {fmt_pct(e0['test_all']['mAP50'])} | {fmt_pct(e0['test_all']['mAP50_95'])} | {fmt_pct(e0['test_all']['recall'])} | {fmt_pct(e0['test_regular']['mAP50'])} | {fmt_pct(e0['test_hard']['mAP50'])} | {fmt_pct(e0['test_hard']['recall'])} |
+| **Exp0: 原始粗合并基线** | 未去坏图/未去重/非标`Repair`未剥离粗截断 ({s1['splits']['exp0_raw_train']} 张) | {fmt_pct(e0['test_all']['mAP50'])} | {fmt_pct(e0['test_all']['mAP50_95'])} | {fmt_pct(e0['test_all']['recall'])} | {fmt_pct(e0['test_regular']['mAP50'])} | {fmt_pct(e0['test_hard']['mAP50'])} | {fmt_pct(e0['test_hard']['recall'])} |
 | **Exp1: 清洗+双模型检错** | 清洗去重+共识修标 ({s1['splits']['clean_train']} 张) | {fmt_pct(e1['test_all']['mAP50'])} ({fmt_delta_pct(g1['test_all']['mAP50'])}) | {fmt_pct(e1['test_all']['mAP50_95'])} ({fmt_delta_pct(g1['test_all']['mAP50_95'])}) | {fmt_pct(e1['test_all']['recall'])} ({fmt_delta_pct(g1['test_all']['recall'])}) | {fmt_pct(e1['test_regular']['mAP50'])} ({fmt_delta_pct(g1['test_regular']['mAP50'])}) | {fmt_pct(e1['test_hard']['mAP50'])} ({fmt_delta_pct(g1['test_hard']['mAP50'])}) | {fmt_pct(e1['test_hard']['recall'])} ({fmt_delta_pct(g1['test_hard']['recall'])}) |
 | **Exp2: 清洗+难例补强 (最终版)** | 清洗+4类可控补强 ({ds_m['split_counts']['train']} 张) | **{fmt_pct(e2['test_all']['mAP50'])}** ({fmt_delta_pct(g2['test_all']['mAP50'])}) | **{fmt_pct(e2['test_all']['mAP50_95'])}** ({fmt_delta_pct(g2['test_all']['mAP50_95'])}) | **{fmt_pct(e2['test_all']['recall'])}** ({fmt_delta_pct(g2['test_all']['recall'])}) | **{fmt_pct(e2['test_regular']['mAP50'])}** ({fmt_delta_pct(g2['test_regular']['mAP50'])}) | **{fmt_pct(e2['test_hard']['mAP50'])}** ({fmt_delta_pct(g2['test_hard']['mAP50'])}) | **{fmt_pct(e2['test_hard']['recall'])}** ({fmt_delta_pct(g2['test_hard']['recall'])}) |
 
@@ -334,7 +334,7 @@ def build_all_docs() -> None:
   python quick_verify.py --run-inference
   ```
 """
-    (docs_dir / "04_Validation_Report_价值验证报告.md").write_text(val_report, encoding="utf-8")
+    (docs_dir / "04_Validation_Report.md").write_text(val_report, encoding="utf-8")
 
     # =========================================================================
     # 交付物 6：数据贡献清单
@@ -358,7 +358,7 @@ def build_all_docs() -> None:
 {synth_batch_rows}
 | `EVAL_STRATIFIED_BENCH` | 独立评测基准构建 | {ds_m['split_counts']['test_regular'] + ds_m['split_counts']['test_hard']} 张 | 零泄露隔离并基于客观物理指标分层构建 `Test-Regular`({ds_m['split_counts']['test_regular']}) 与 `Test-Hard`({ds_m['split_counts']['test_hard']}) | `dataset/annotations/coco_test_{{regular,hard}}.json` | `scripts/step1_standardize_clean_split.py` + `scripts/step5_ablation_and_eval.py` |
 """
-    (docs_dir / "05_Contribution_List_数据贡献清单.md").write_text(contrib_doc, encoding="utf-8")
+    (docs_dir / "05_Contribution_List.md").write_text(contrib_doc, encoding="utf-8")
 
     # =========================================================================
     # 交付物 8：总体设计说明文档（≤10 页，Markdown + 精美 Word DOCX）
@@ -433,7 +433,7 @@ def build_all_docs() -> None:
 2. **算力与数据规模扩展潜力**：本次受限于 CPU 主机算力（`profile={cv['profile']}`），精选构建了 {ds_m['total_valid_images']} 张高信息密度核心数据集；整套脚本原生支持无缝切换 GPU（`--profile gpu_full`），可在 4×V100 环境下分钟级扩展至万级跨国道路病害全量资产化构建。
 3. **人工闭环迭代**：当前已输出完整 60 例分层抽样复核台账与 SOP，后续可接入市政巡检一线回流难例形成持续的数据飞轮。
 """
-    (docs_dir / "06_Design_Report_总体设计说明.md").write_text(design_md, encoding="utf-8")
+    (docs_dir / "06_Design_Report.md").write_text(design_md, encoding="utf-8")
 
     # =========================================================================
     # 自动生成精美 Word 版总体设计说明 (≤10 页，直接可上传至提交页「技术文档」)
@@ -625,7 +625,7 @@ def build_all_docs() -> None:
             "3. 交付物与复核：代码仓库 `main` 分支已完整包含 `dataset/` 本体、6 份 `docs/` 规范/质量/验证/贡献/设计文档、全套 `scripts/` 脚本、逐样本预测 JSONL 及 30 秒一键复核脚本 `python quick_verify.py`。"
         )
 
-        docx_out = docs_dir / "06_Design_Report_总体设计说明.docx"
+        docx_out = docs_dir / "06_Design_Report.docx"
         doc.save(str(docx_out))
         print(f"[Step 6] 已生成排版精美 Word 总体设计说明: {docx_out}")
     except ImportError:

@@ -27,6 +27,8 @@
 ├── config.yaml                                # 全局超参、类别词典、切分与补强参数
 ├── run_all.py                                 # 一键端到端复现入口（Step 0 ~ Step 6 + Verify）
 ├── quick_verify.py                            # [交付物5] 评审 30 秒最小复核入口
+├── data_seed/                                 # 官方开源 RDD2022 (CC-BY-SA-4.0) 原始图像与 XML 分卷种子包
+├── weights_pretrained/                        # 官方开源预训练基座权重 (yolov8n.pt / yolo11n.pt)
 ├── dataset/                                   # [交付物1] 高质量道路病害数据集本体 (v1.0.0)
 │   ├── dataset_manifest.json                  # 版本号、有效样本数、划分与 SHA256 指纹
 │   ├── annotations/
@@ -49,14 +51,14 @@
 │   ├── synth_batches/                         # 可控补强批次登记表 (batch_registry.jsonl)
 │   ├── experiments/                           # Exp0/Exp1/Exp2 权重、逐样本预测 JSONL、消融汇总、失败边界
 │   └── figures/                               # fig1~fig4 出版级统计图与案例对比图
-└── docs/                                      # [交付物2, 3, 4, 5, 6, 8] 正式文档交付集
-    ├── 01_Data_Card_数据说明文档.md            # [交付物2]
-    ├── 02_Processing_Spec_构建与复核规范.md    # [交付物3]
-    ├── 03_Quality_Report_质量检查报告.md       # [交付物4]
-    ├── 04_Validation_Report_价值验证报告.md    # [交付物5]
-    ├── 05_Contribution_List_数据贡献清单.md    # [交付物6]
-    ├── 06_Design_Report_总体设计说明.md        # [交付物8] ≤10页设计说明 (Markdown)
-    └── 06_Design_Report_总体设计说明.docx      # [交付物8] ≤10页设计说明 (Word排版版)
+└── docs/                                      # [交付物2, 3, 4, 5, 6, 8] 正式文档交付集 (纯 ASCII 文件名防 URL 编码问题)
+    ├── 01_Data_Card.md                        # [交付物2] 数据说明文档
+    ├── 02_Processing_Spec.md                  # [交付物3] 构建与复核规范
+    ├── 03_Quality_Report.md                   # [交付物4] 数据质量检查报告
+    ├── 04_Validation_Report.md                # [交付物5] 数据价值验证报告
+    ├── 05_Contribution_List.md                # [交付物6] 数据贡献清单
+    ├── 06_Design_Report.md                    # [交付物8] ≤10页总体设计说明 (Markdown)
+    └── 06_Design_Report.docx                  # [交付物8] ≤10页总体设计说明 (Word排版版)
 ```
 
 ---
@@ -81,10 +83,10 @@ python quick_verify.py --run-inference
 # 自动识别 GPU / CPU 选择最优档位一键运行全流程
 python run_all.py
 
-# 或显式指定档位：
-python run_all.py --profile smoke_test     # 快速冒烟测试（约 3~5 分钟）
-python run_all.py --profile cpu_standard   # 16核 CPU 标准完整运行（约 1.5~2 小时）
-python run_all.py --profile gpu_full       # GPU 完整高精度运行（约 15~25 分钟）
+# 或显式指定档位（--clean 自动清理旧冒烟产物）：
+python run_all.py --profile smoke_test --clean     # 快速冒烟测试（约 3~5 分钟）
+python run_all.py --profile cpu_standard --clean   # 16核 CPU 标准完整运行（约 1~1.5 小时）
+python run_all.py --profile gpu_full --clean       # GPU 完整高精度运行（约 15~25 分钟）
 ```
 
 ---

@@ -6,6 +6,7 @@ __pycache__/
 .DS_Store
 *.part
 *.pt
+!weights_pretrained/*.pt
 !artifacts/experiments/*/weights/best.pt
 artifacts/experiments/*/weights/last.pt
 artifacts/experiments/*/weights/epoch*.pt

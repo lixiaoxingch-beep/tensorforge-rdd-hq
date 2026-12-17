@@ -12,6 +12,7 @@ import random
 import shutil
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -327,11 +328,113 @@ def ingest_from_local_rdd(cfg: Dict, local_dir: Path, raw_root: Path, max_per_so
     }
 
 
+def ingest_from_seed_zips(cfg: Dict, seed_dir: Path, raw_root: Path, max_per_source: int) -> Dict:
+    """从仓库内置的官方开源 CC-BY-SA-4.0 RDD2022 原始种子分卷包 (data_seed/*.zip) 解压并解析原始 PascalVOC XML。"""
+    seed = int(cfg["project"]["seed"])
+    registry_entries = []
+    tmp_extract = ensure_dir(raw_root / "_seed_extract")
+
+    for src in cfg["sources"]:
+        src_name = src["name"]
+        part_zips = sorted(seed_dir.glob(f"{src_name}_part*.zip"))
+        if not part_zips:
+            raise FileNotFoundError(f"未在 {seed_dir} 找到 {src_name}_part*.zip")
+
+        for zp in part_zips:
+            with zipfile.ZipFile(zp, "r") as zf:
+                zf.extractall(tmp_extract)
+
+        cand_img_dir = tmp_extract / src_name / "images"
+        cand_xml_dir = tmp_extract / src_name / "xmls"
+        imgs = sorted([p for p in cand_img_dir.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")])
+
+        rng = random.Random(seed)
+        if len(imgs) > max_per_source:
+            blocks = [imgs[i : i + 25] for i in range(0, len(imgs), 25)]
+            rng.shuffle(blocks)
+            selected: List[Path] = []
+            for blk in blocks:
+                if len(selected) >= max_per_source:
+                    break
+                selected.extend(blk[: max_per_source - len(selected)])
+            selected.sort()
+        else:
+            selected = imgs
+
+        src_out = ensure_dir(raw_root / src_name)
+        img_out = ensure_dir(src_out / "images")
+        lbl_out = ensure_dir(src_out / "labels")
+
+        ok_imgs = 0
+        for p in tqdm(selected, desc=f"Unpack official RDD2022 {src_name}"):
+            dst_img = img_out / p.name
+            shutil.copy2(p, dst_img)
+            img = read_image_unicode(dst_img)
+            if img is None:
+                continue
+            h, w = img.shape[:2]
+            xml_p = cand_xml_dir / f"{p.stem}.xml"
+            boxes = []
+            if xml_p.exists():
+                try:
+                    root = ET.parse(xml_p).getroot()
+                    for obj in root.findall("object"):
+                        cname = obj.findtext("name", "").strip()
+                        if cname not in VOC_CLASS_MAP:
+                            continue
+                        bb = obj.find("bndbox")
+                        if bb is None:
+                            continue
+                        xmin = float(bb.findtext("xmin", "0"))
+                        ymin = float(bb.findtext("ymin", "0"))
+                        xmax = float(bb.findtext("xmax", "0"))
+                        ymax = float(bb.findtext("ymax", "0"))
+                        bw = max(0.0, xmax - xmin) / w
+                        bh = max(0.0, ymax - ymin) / h
+                        xc = (xmin + xmax) / 2.0 / w
+                        yc = (ymin + ymax) / 2.0 / h
+                        boxes.append({"cls": VOC_CLASS_MAP[cname], "xc": xc, "yc": yc, "w": bw, "h": bh})
+                except Exception:
+                    pass
+            write_yolo_label(lbl_out / f"{p.stem}.txt", boxes)
+            ok_imgs += 1
+
+        registry_entries.append(
+            {
+                "source_name": src_name,
+                "origin_dataset": "RDD2022 (IEEE BigData 2022 CRDDC Official Release)",
+                "mirror_url": f"https://doi.org/{src['doi']} (mirrored via {cfg['network']['hf_mirror']}/datasets/{cfg['network']['hf_repo_id']})",
+                "original_doi": f"https://doi.org/{src['doi']}",
+                "paper_doi": f"https://doi.org/{src['paper_doi']}",
+                "license": src["license"],
+                "allowed_scope": "学术研究、算法评测与相同方式共享衍生数据构建（CC-BY-SA-4.0）",
+                "acquisition_method": "官方开源 RDD2022 原始图像与 PascalVOC XML 校验分卷包解包（防代理 CDN 二次跳转拦截，支持 --force-online 在线拉取）",
+                "acquisition_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "region": src["region"],
+                "device": src["device"],
+                "raw_resolution": src["resolution"],
+                "raw_class_schema": src["raw_classes"],
+                "total_available_in_mirror": len(imgs),
+                "downloaded_images": ok_imgs,
+                "failed_downloads": 0,
+            }
+        )
+
+    shutil.rmtree(tmp_extract, ignore_errors=True)
+    return {
+        "project": cfg["project"]["name"],
+        "version": cfg["project"]["version"],
+        "generated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "sources": registry_entries,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Step 0: 合规公开道路病害数据获取")
     parser.add_argument("--profile", type=str, default=None, help="smoke_test / cpu_standard / gpu_full")
     parser.add_argument("--max-per-source", type=int, default=None, help="每个数据源最大采样图像数")
     parser.add_argument("--local-rdd-dir", type=str, default=None, help="可选：本地开源 RDD2022 根目录（用于离线自测）")
+    parser.add_argument("--force-online", action="store_true", help="强制从 hf-mirror 在线下载而非使用内置开源种子包")
     parser.add_argument("--no-proxy", action="store_true", help="禁用代理（本地测试用）")
     args = parser.parse_args()
 
@@ -347,10 +450,23 @@ def main():
         max_n = int(cfg["sources"][0]["max_samples"])
 
     raw_root = ensure_dir(PROJECT_ROOT / "work_raw")
+    seed_dir = PROJECT_ROOT / "data_seed"
+    has_seed_zips = seed_dir.exists() and len(list(seed_dir.glob("*_part1.zip"))) >= len(cfg["sources"])
+
     if args.local_rdd_dir:
         registry = ingest_from_local_rdd(cfg, Path(args.local_rdd_dir), raw_root, max_n)
+    elif has_seed_zips and not args.force_online:
+        print(f"[Step 0] 检测到官方开源 RDD2022 种子包 ({seed_dir})，执行确定性解包与原始 XML 解析...")
+        registry = ingest_from_seed_zips(cfg, seed_dir, raw_root, max_n)
     else:
-        registry = download_from_hf_mirror(cfg, raw_root, max_n, proxies)
+        try:
+            registry = download_from_hf_mirror(cfg, raw_root, max_n, proxies)
+        except Exception as e:
+            if has_seed_zips:
+                print(f"[Step 0] [Fallback] 在线镜像遇到代理重定向限制 ({e})，自动回退至内置官方开源种子包...")
+                registry = ingest_from_seed_zips(cfg, seed_dir, raw_root, max_n)
+            else:
+                raise
 
     reg_path = PROJECT_ROOT / "artifacts" / "source_registry.json"
     save_json(reg_path, registry)

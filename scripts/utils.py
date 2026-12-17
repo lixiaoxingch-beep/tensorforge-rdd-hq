@@ -51,6 +51,10 @@ def seed_everything(seed: int = 42) -> None:
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
+        else:
+            # 16C CPU 环境下显式绑定并行计算线程，避免默认线程不足或过度抢占
+            n_threads = min(16, max(4, os.cpu_count() or 8))
+            torch.set_num_threads(n_threads)
     except Exception:
         pass
 

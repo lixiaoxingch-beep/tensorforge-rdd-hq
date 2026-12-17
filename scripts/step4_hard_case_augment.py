@@ -377,7 +377,7 @@ def main():
             created += 1
             pbar.update(1)
             syn_sid = f"{bid}__{created:04d}__{parent_id}"
-            write_image_unicode(exp2_img_dir / f"{syn_sid}.jpg", out_img, quality=90)
+            write_image_unicode(exp2_img_dir / f"{syn_sid}.jpg", out_img, quality=85)
             write_yolo_label(exp2_lbl_dir / f"{syn_sid}.txt", out_boxes)
 
             st = compute_image_stats(out_img)
