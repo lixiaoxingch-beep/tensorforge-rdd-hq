@@ -48,52 +48,93 @@ class UnionFind:
             self.parent[rb] = ra
 
 
-def load_privacy_cascades() -> Dict[str, cv2.CascadeClassifier]:
-    cascades = {}
-    base = Path(cv2.data.haarcascades)
+def load_privacy_cascades() -> Dict[str, Any]:
+    """安全加载 OpenCV 级联检测器；若当前 OpenCV 构建不含 objdetect/CascadeClassifier，则自动启用纯 imgproc 兜底检测。"""
+    cascades: Dict[str, Any] = {}
+    clf_cls = getattr(cv2, "CascadeClassifier", None)
+    data_mod = getattr(cv2, "data", None)
+    if clf_cls is None or data_mod is None or not hasattr(data_mod, "haarcascades"):
+        return cascades
+    base = Path(data_mod.haarcascades)
     mapping = {
         "face": base / "haarcascade_frontalface_default.xml",
         "license_plate": base / "haarcascade_russian_plate_number.xml",
     }
     for name, xml_p in mapping.items():
         if xml_p.exists():
-            clf = cv2.CascadeClassifier(str(xml_p))
-            if not clf.empty():
-                cascades[name] = clf
+            try:
+                clf = clf_cls(str(xml_p))
+                if not clf.empty():
+                    cascades[name] = clf
+            except Exception:
+                pass
     return cascades
+
+
+def _fallback_plate_candidates(img_bgr: np.ndarray) -> List[Tuple[int, int, int, int]]:
+    """无 CascadeClassifier 时的纯基础 OpenCV 车牌候选区域检测（基于中上部车辆区蓝色/高边缘水平矩形特征）。"""
+    try:
+        h, w = img_bgr.shape[:2]
+        y_top, y_bot = int(h * 0.15), int(h * 0.72)
+        roi_bgr = img_bgr[y_top:y_bot, :]
+        hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
+        # 检测典型蓝底/绿底车牌色域或高对比度水平字符带
+        blue_mask = cv2.inRange(hsv, np.array([98, 70, 50]), np.array([128, 255, 255]))
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3))
+        closed = cv2.morphologyEx(blue_mask, cv2.MORPH_CLOSE, kernel)
+        cnts_res = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        contours = cnts_res[0] if len(cnts_res) == 2 else cnts_res[1]
+        cands = []
+        for cnt in contours:
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            aspect = bw / max(1, bh)
+            area = bw * bh
+            if 2.0 <= aspect <= 5.5 and 30 <= bw <= int(w * 0.28) and 10 <= bh <= int(h * 0.12) and area >= 360:
+                cands.append((x, y + y_top, bw, bh))
+        return cands[:4]
+    except Exception:
+        return []
 
 
 def anonymize_privacy_regions(
     img_bgr: np.ndarray,
     boxes: List[Dict[str, Any]],
-    cascades: Dict[str, cv2.CascadeClassifier],
+    cascades: Dict[str, Any],
 ) -> Tuple[np.ndarray, List[Dict[str, Any]]]:
     """对图像中非病害区域的人脸与车牌候选区域执行高斯模糊脱敏，绝不破坏道路病害目标。"""
-    if not cascades:
-        return img_bgr, []
     h, w = img_bgr.shape[:2]
-    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     out = img_bgr.copy()
     events: List[Dict[str, Any]] = []
 
-    for ptype, clf in cascades.items():
-        # 仅在图像上半/中上部区域重点检测人脸与车牌，减少路面纹理误检
-        min_sz = (24, 24) if ptype == "face" else (36, 14)
-        dets = clf.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=min_sz)
-        for (x, y, bw, bh) in dets:
-            # 跳过纯底部近景路面区域（路面一般不会出现人脸/车牌，防止误模糊裂缝）
-            if y > int(h * 0.78):
-                continue
-            cand = {"xc": (x + bw / 2.0) / w, "yc": (y + bh / 2.0) / h, "w": bw / w, "h": bh / h}
-            # 若与任何病害标注框重叠 IoU > 0.05，则跳过以保护病害特征
-            if any(box_iou_norm(cand, b) > 0.05 for b in boxes):
-                continue
-            x1, y1 = max(0, int(x)), max(0, int(y))
-            x2, y2 = min(w, int(x + bw)), min(h, int(y + bh))
-            roi = out[y1:y2, x1:x2]
-            if roi.size > 0:
-                out[y1:y2, x1:x2] = cv2.GaussianBlur(roi, (25, 25), 0)
-                events.append({"type": ptype, "bbox_xyxy": [x1, y1, x2, y2]})
+    raw_dets: List[Tuple[str, int, int, int, int]] = []
+    if cascades:
+        gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+        for ptype, clf in cascades.items():
+            min_sz = (24, 24) if ptype == "face" else (36, 14)
+            try:
+                dets = clf.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=min_sz)
+                for (x, y, bw, bh) in dets:
+                    raw_dets.append((ptype, int(x), int(y), int(bw), int(bh)))
+            except Exception:
+                pass
+    else:
+        for (x, y, bw, bh) in _fallback_plate_candidates(img_bgr):
+            raw_dets.append(("license_plate_heuristic", x, y, bw, bh))
+
+    for ptype, x, y, bw, bh in raw_dets:
+        # 跳过纯底部近景路面区域（路面一般不会出现人脸/车牌，防止误模糊裂缝）
+        if y > int(h * 0.78):
+            continue
+        cand = {"xc": (x + bw / 2.0) / w, "yc": (y + bh / 2.0) / h, "w": bw / w, "h": bh / h}
+        # 若与任何病害标注框重叠 IoU > 0.05，则跳过以保护病害特征
+        if any(box_iou_norm(cand, b) > 0.05 for b in boxes):
+            continue
+        x1, y1 = max(0, int(x)), max(0, int(y))
+        x2, y2 = min(w, int(x + bw)), min(h, int(y + bh))
+        roi = out[y1:y2, x1:x2]
+        if roi.size > 0:
+            out[y1:y2, x1:x2] = cv2.GaussianBlur(roi, (25, 25), 0)
+            events.append({"type": ptype, "bbox_xyxy": [x1, y1, x2, y2]})
     return out, events
 
 
